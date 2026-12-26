@@ -1,0 +1,9 @@
+/* Global styles. Ionic's base CSS is added in angular.json. */
+@import '@ionic/angular/css/palettes/dark.system.css';
+
+.muted { color: var(--ion-color-medium); font-size: 13px; }
+.words { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.words span { padding: 8px; border-radius: 8px; background: var(--ion-color-light); font-family: monospace; }
+.center { text-align: center; }
+.qr { width: 260px; height: 260px; display: block; margin: 12px auto; background: #fff; padding: 8px; border-radius: 12px; }
+.notice { font-size: 12px; padding: 6px 12px; background: var(--ion-color-warning-tint); color: #000; }

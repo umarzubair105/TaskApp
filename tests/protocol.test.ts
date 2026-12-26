@@ -1,0 +1,118 @@
+// Run with: npm run test:protocol
+// Checks the room rules and the encryption round-trip without any relay.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { accountFromSeedWords, generateSeedWords } from 'nostr-tools/nip06';
+import { unwrapEvent, wrapManyEvents } from 'nostr-tools/nip59';
+import * as rules from '../src/app/core/rules';
+import { APP_EVENT_KIND, Task } from '../src/app/core/models';
+
+let n = 0;
+const id = () => `g${++n}`;
+const dadWords = generateSeedWords();
+const dad = accountFromSeedWords(dadWords, '', 1);
+const mom = accountFromSeedWords(generateSeedWords(), '', 1);
+const son = accountFromSeedWords(generateSeedWords(), '', 1);
+const girl = accountFromSeedWords(generateSeedWords(), '', 1);
+
+function familyRoom() {
+  const s = rules.newRoomState('room1', 'Family', 'family', { pubkey: dad.publicKey, name: 'Dad', isAdmin: true, joinedAt: 0 }, id);
+  const [family, boys, girls, parents] = s.groups;
+  s.members.push(
+    { pubkey: mom.publicKey, name: 'Mom', isAdmin: true, joinedAt: 0 },
+    { pubkey: son.publicKey, name: 'Son', isAdmin: false, joinedAt: 0 },
+    { pubkey: girl.publicKey, name: 'Girl', isAdmin: false, joinedAt: 0 },
+  );
+  boys.members.push(son.publicKey);
+  girls.members.push(girl.publicKey);
+  parents.members.push(mom.publicKey);
+  return { s, family, boys, girls, parents };
+}
+
+test('chat visibility follows the family rules', () => {
+  const { s, family, boys, parents } = familyRoom();
+  const set = (a: string[]) => new Set(a);
+  assert.equal(rules.conversationReaders(s, rules.groupConversation(family.id)).length, 4);
+  assert.deepEqual(set(rules.conversationReaders(s, rules.groupConversation(boys.id))), set([son.publicKey, dad.publicKey, mom.publicKey]));
+  assert.deepEqual(set(rules.conversationReaders(s, rules.groupConversation(parents.id))), set([dad.publicKey, mom.publicKey]));
+  // direct messages between the kids: only the two kids
+  assert.deepEqual(set(rules.conversationReaders(s, rules.dmConversation(son.publicKey, girl.publicKey))), set([son.publicKey, girl.publicKey]));
+  // kids can't see or post in Parents
+  assert.ok(!rules.canPostIn(s, son.publicKey, rules.groupConversation(parents.id)));
+  assert.ok(!rules.visibleGroups(s, son.publicKey).some(g => g.id === parents.id));
+  assert.ok(rules.adminsWatching(s, rules.groupConversation(boys.id)));
+  assert.ok(!rules.adminsWatching(s, rules.groupConversation(family.id)));
+});
+
+function task(over: Partial<Task> = {}): Task {
+  return {
+    id: 't1', roomId: 'room1', title: 'Clean room', description: '', assignee: { kind: 'member', id: son.publicKey },
+    status: 'TODO', priority: 'NORMAL', recurrence: 'NONE', createdBy: dad.publicKey, createdAt: 1, updatedAt: 1,
+    updatedBy: dad.publicKey, attachments: [], ...over,
+  };
+}
+
+test('task edits: assignee can only update progress, newest wins', () => {
+  const { s } = familyRoom();
+  const t = task();
+  const sonEdit = rules.mergeTask(s, son.publicKey, t, { ...t, title: 'Hacked', status: 'DONE', updatedAt: 2, updatedBy: son.publicKey });
+  assert.equal(sonEdit?.title, 'Clean room');
+  assert.equal(sonEdit?.status, 'DONE');
+  const old = rules.mergeTask(s, dad.publicKey, { ...t, updatedAt: 5 }, { ...t, title: 'Old', updatedAt: 3 });
+  assert.equal(old, null);
+  // the girl can't see a task assigned to the son, so she can't edit it
+  assert.equal(rules.mergeTask(s, girl.publicKey, t, { ...t, status: 'DONE', updatedAt: 9, updatedBy: girl.publicKey }), null);
+  // anyone may create (room default), but only as themselves
+  assert.ok(rules.mergeTask(s, girl.publicKey, undefined, task({ id: 't2', createdBy: girl.publicKey, updatedBy: girl.publicKey })));
+  assert.equal(rules.mergeTask(s, girl.publicKey, undefined, task({ id: 't3', createdBy: dad.publicKey, updatedBy: girl.publicKey })), null);
+  assert.ok(rules.canDeleteTask(s, mom.publicKey));
+  assert.ok(!rules.canDeleteTask(s, son.publicKey));
+});
+
+test('group tasks are visible to group members and admins only', () => {
+  const { s, boys } = familyRoom();
+  const t = task({ assignee: { kind: 'group', id: boys.id } });
+  assert.ok(rules.canSeeTask(s, son.publicKey, t));
+  assert.ok(rules.canSeeTask(s, mom.publicKey, t));
+  assert.ok(!rules.canSeeTask(s, girl.publicKey, t));
+});
+
+test('recurring tasks get one predictable next occurrence', () => {
+  const { s } = familyRoom();
+  const t = task({ recurrence: 'WEEKLY', dueDate: '2027-01-04', status: 'DONE' });
+  const next = rules.nextOccurrence(t, son.publicKey, 10)!;
+  assert.equal(next.id, 't1:2027-01-11');
+  assert.equal(next.status, 'TODO');
+  assert.ok(rules.mergeTask(s, son.publicKey, undefined, next, t));
+  assert.equal(rules.nextOccurrence(next, son.publicKey, 11)!.id, 't1:2027-01-18');
+});
+
+test('room record changes only from admins and only forward', () => {
+  const { s } = familyRoom();
+  const byKid = { ...s, version: 2, updatedBy: son.publicKey };
+  assert.ok(!rules.acceptRoomState(s, byKid, son.publicKey));
+  const byMom = { ...s, version: 2, updatedBy: mom.publicKey };
+  assert.ok(rules.acceptRoomState(s, byMom, mom.publicKey));
+  assert.ok(!rules.acceptRoomState(byMom, { ...s, version: 2, updatedBy: dad.publicKey }, dad.publicKey));
+});
+
+test('encrypted round trip: only recipients can read, sender is authenticated, relays see no sender', () => {
+  const payload = { type: 'chat.message', text: 'hello' };
+  const wraps = wrapManyEvents({ kind: APP_EVENT_KIND, content: JSON.stringify(payload), tags: [] },
+    son.privateKey, [girl.publicKey]);
+  assert.equal(wraps.length, 2); // girl + son's own copy
+  const forGirl = wraps.find(w => w.tags.some(t => t[1] === girl.publicKey))!;
+  assert.notEqual(forGirl.pubkey, son.publicKey);          // outer event signed by a throwaway key
+  assert.ok(!forGirl.content.includes('hello'));
+  const rumor = unwrapEvent(forGirl, girl.privateKey);
+  assert.equal(rumor.pubkey, son.publicKey);
+  assert.deepEqual(JSON.parse(rumor.content), payload);
+  assert.throws(() => unwrapEvent(forGirl, dad.privateKey)); // parents can't read the kids' private chat
+});
+
+test('one recovery phrase gives a different key per room, and restores them', () => {
+  const room1 = accountFromSeedWords(dadWords, '', 1).publicKey;
+  const room2 = accountFromSeedWords(dadWords, '', 2).publicKey;
+  assert.notEqual(room1, room2);
+  assert.equal(accountFromSeedWords(dadWords, '', 2).publicKey, room2);
+});
