@@ -116,3 +116,14 @@ test('one recovery phrase gives a different key per room, and restores them', ()
   assert.notEqual(room1, room2);
   assert.equal(accountFromSeedWords(dadWords, '', 2).publicKey, room2);
 });
+
+test('fast key derivation matches the standard (NIP-06) keys, including random high indexes', async () => {
+  const { HDKey } = await import('@scure/bip32');
+  const { mnemonicToSeedSync } = await import('@scure/bip39');
+  const { getPublicKey } = await import('nostr-tools/pure');
+  const root = HDKey.fromMasterSeed(mnemonicToSeedSync(dadWords));
+  for (const i of [0, 1, 7, 123_456_789, 1_999_999_999]) {
+    const sk = root.derive(`m/44'/1237'/${i}'/0/0`).privateKey!;
+    assert.equal(getPublicKey(sk), accountFromSeedWords(dadWords, '', i).publicKey);
+  }
+});

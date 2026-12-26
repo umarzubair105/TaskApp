@@ -25,8 +25,9 @@ export class RoomService {
     }, uid);
     const room: LocalRoom = { roomId, keyIndex, myPubkey: pk, status: 'active', state, lastSync: 0, unread: 0 };
     await db.rooms.put(room);
-    // send to ourselves too, so a device restored from the same phrase gets the room back
+    // a copy for my own room key, and a note for my other devices (same 12 words)
     await this.sync.queue(roomId, { type: 'room.state', state }, [pk]);
+    await this.sync.announce({ index: keyIndex, purpose: 'room', roomId });
     await this.sync.resubscribe();
     return room;
   }
@@ -59,6 +60,7 @@ export class RoomService {
     const admins = rules.admins(room.state!);
     await this.sync.queue(roomId, { type: 'room.leave', roomId }, admins);
     await db.rooms.update(roomId, { status: 'left' });
+    await this.sync.announce({ index: room.keyIndex, purpose: 'left', roomId });
   }
 
   /** Delete a room (admins): removes every other member, then the room on this device. */
@@ -68,6 +70,8 @@ export class RoomService {
       groups: s.groups.map(g => ({ ...g, members: g.members.filter(m => m === me) })),
     }));
     await this.sync.flush();
+    const room = await this.room(roomId);
+    await this.sync.announce({ index: room.keyIndex, purpose: 'left', roomId });
     await db.transaction('rw', [db.rooms, db.tasks, db.messages], async () => {
       await db.rooms.update(roomId, { status: 'left' });
       await db.tasks.where('roomId').equals(roomId).delete();
@@ -88,12 +92,16 @@ export class RoomService {
     const { pk } = this.identity.key(keyIndex);
     const name = this.identity.displayName();
     await db.pendingJoins.put({ keyIndex, pubkey: pk, name, createdAt: Date.now() });
+    await this.sync.announce({ index: keyIndex, purpose: 'join', name });
     await this.sync.resubscribe();
     return { pubkey: pk, name };
   }
 
   /** Start over with a new join code (e.g. after joining a room, to join another one). */
   async newJoinCode(): Promise<JoinCode> {
+    for (const old of await db.pendingJoins.toArray()) {
+      await this.sync.announce({ index: old.keyIndex, purpose: 'left' });
+    }
     await db.pendingJoins.clear();
     return this.myJoinCode();
   }
@@ -157,19 +165,18 @@ export class RoomService {
 
   /** Member side: accept or decline an invitation. */
   async acceptInvitation(roomId: string): Promise<void> {
+    const room = await this.room(roomId);
     await db.rooms.update(roomId, { status: 'active' });
-    await this.myJoinCodeReset();
+    // my other devices mark the room as joined too
+    await this.sync.announce({ index: room.keyIndex, purpose: 'room', roomId });
+    await this.sync.resubscribe();
   }
 
   async declineInvitation(roomId: string): Promise<void> {
     const room = await this.room(roomId);
     await this.sync.queue(roomId, { type: 'room.leave', roomId }, rules.admins(room.state!));
     await db.rooms.update(roomId, { status: 'left' });
-  }
-
-  private async myJoinCodeReset() {
-    // the join key now belongs to the room; the next join gets a new key
-    await this.sync.resubscribe();
+    await this.sync.announce({ index: room.keyIndex, purpose: 'left', roomId });
   }
 
   // --- groups ------------------------------------------------------------------------------

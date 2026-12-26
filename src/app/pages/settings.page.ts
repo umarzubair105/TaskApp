@@ -46,6 +46,11 @@ import { UiService } from '../shared/ui.service';
         <ion-item><ion-label>Status<p>{{ sync.online() ? 'Online' : 'Offline' }} · {{ sync.pending() }} waiting to send
           @if (sync.lastSyncAt()) { · last synced {{ sync.lastSyncAt() | date: 'short' }} }</p></ion-label></ion-item>
         <ion-button expand="block" fill="outline" class="ion-margin" (click)="sync.syncNow()">Sync now</ion-button>
+        <ion-button expand="block" fill="outline" class="ion-margin" [disabled]="finding()" (click)="findRooms()">
+          {{ finding() ? 'Looking for rooms…' : 'Find my rooms' }}
+        </ion-button>
+        <ion-item lines="none"><ion-note>Using this app on more than one device (e.g. phone and laptop)? Set up each
+          device with the same 12 words. New rooms appear on all of them by themselves; use "Find my rooms" if one is missing.</ion-note></ion-item>
         <ion-item>
           <ion-label>Notifications<p>{{ notifyLabel() }}</p></ion-label>
           @if (notify.permission === 'default') { <ion-button slot="end" (click)="enableNotifications()">Enable</ion-button> }
@@ -72,6 +77,7 @@ export class SettingsPage {
   private config = inject(ConfigService);
   private ui = inject(UiService);
   readonly words = signal<string | null>(null);
+  readonly finding = signal(false);
   relays = this.config.config().relays.join('\n');
   blossom = this.config.config().blossomServer;
   jitsi = this.config.config().jitsiServer;
@@ -87,6 +93,18 @@ export class SettingsPage {
 
   async enableNotifications() {
     await this.notify.requestPermission();
+  }
+
+  async findRooms() {
+    this.finding.set(true);
+    try {
+      const n = await this.sync.restoreRooms();
+      await this.ui.toast(n ? `Found ${n} more room${n > 1 ? 's' : ''}.` : 'All your rooms are already here.', 'success');
+    } catch (e) {
+      await this.ui.error(e);
+    } finally {
+      this.finding.set(false);
+    }
   }
 
   async rename() {

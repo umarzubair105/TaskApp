@@ -159,7 +159,20 @@ export interface OutboxItem {
 // ---------------------------------------------------------------------------
 // Wire protocol: the JSON inside every encrypted (gift-wrapped) event.
 // ---------------------------------------------------------------------------
+/** A note from one of my devices to my other devices (sent to my home key only). */
+export interface SelfKeyEntry {
+  index: number;                   // key index
+  purpose: 'room' | 'join' | 'left';
+  roomId?: string;
+  name?: string;                   // name shown on a join code
+  at: number;                      // when this was decided (newest wins)
+}
+
+/** Outbox items for my own devices use this instead of a room id. */
+export const SELF_ROOM = '__self__';
+
 export type AppEvent =
+  | { type: 'self.keys'; entries: SelfKeyEntry[] }
   | { type: 'room.state'; state: RoomState }
   | { type: 'room.leave'; roomId: string }
   | { type: 'task.upsert'; task: Task; change?: string }

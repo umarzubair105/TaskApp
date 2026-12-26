@@ -102,10 +102,20 @@ URLs use `#/…`, so no server rewrite rules are needed, and the app works in a 
 Kids see a notice in the Boys and Girls chats: *"Parents can see this chat"*. Admins can change
 "Admins can read" for each group.
 
-### Changing phones
+### Several devices (phone + laptop) and changing phones
 
-On the new phone, choose **Restore with my 12 words**. The app finds your rooms again: each room
-uses its own key, and all of them come from the same 12 words.
+Set up every device with the **same 12 words** (**Restore with my 12 words**). All of them act as the same person:
+
+- Everything sent to you reaches all your devices, and what you send from one appears on the others.
+- A room you create, join or leave on one device is picked up by your other devices within seconds.
+- A join code made on one device works for all of them. Accept the invitation on any one device, and
+  the others join too.
+- If a room is ever missing on a device: **Settings → Find my rooms**.
+
+How it works: each room uses its own key, derived from your 12 words with a random number. Whenever a
+device starts or stops using a room key, it leaves an encrypted note on your private "home key"
+(key #0, never used in rooms). Your other devices read the note and start listening on that key.
+Server settings, unread counts and notifications stay per device.
 
 ---
 
