@@ -11,6 +11,7 @@ import { db } from '../core/db';
 import { LocalRoom } from '../core/models';
 import { JoinCode, RoomService } from '../core/room.service';
 import { live } from '../shared/live';
+import { shareContent } from '../core/platform';
 import { UiService } from '../shared/ui.service';
 
 /** Member side of pairing: show "My code" for an admin to scan, or share it. */
@@ -77,10 +78,8 @@ export class JoinPage implements OnInit {
     const text = `Add me (${c.name}) to your room: ${link}`;
     try {
       const png = await (await fetch(this.qr()!)).blob();
-      const file = new File([png], 'my-join-code.png', { type: 'image/png' });
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text });
-      else if (navigator.share) await navigator.share({ text });
-      else await this.copy();
+      const shared = await shareContent(text, { blob: png, name: 'my-join-code.png' });
+      if (!shared) await this.copy();
     } catch { /* user closed the share sheet */ }
   }
 

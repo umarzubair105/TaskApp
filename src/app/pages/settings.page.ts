@@ -62,7 +62,11 @@ import { UiService } from '../shared/ui.service';
         <ion-item>
           <ion-textarea label="Relays (one per line)" labelPlacement="stacked" rows="4" [(ngModel)]="relays" />
         </ion-item>
-        <ion-item><ion-input label="File server (Blossom)" labelPlacement="stacked" [(ngModel)]="blossom" /></ion-item>
+        <ion-item>
+          <ion-textarea label="File servers (Blossom), one per line, tried in order" labelPlacement="stacked" rows="3" [(ngModel)]="blossom" />
+        </ion-item>
+        <ion-item lines="none"><ion-note>File servers must accept any file type: attachments are encrypted, so
+          servers that only take photos and videos refuse them.</ion-note></ion-item>
         <ion-item><ion-input label="Call server (Jitsi)" labelPlacement="stacked" [(ngModel)]="jitsi" /></ion-item>
         <ion-item><ion-note>Everyone in a room must use at least one relay in common.</ion-note></ion-item>
         <ion-button expand="block" class="ion-margin" (click)="saveServers()">Save servers</ion-button>
@@ -79,7 +83,7 @@ export class SettingsPage {
   readonly words = signal<string | null>(null);
   readonly finding = signal(false);
   relays = this.config.config().relays.join('\n');
-  blossom = this.config.config().blossomServer;
+  blossom = this.config.config().blossomServers.join('\n');
   jitsi = this.config.config().jitsiServer;
 
   notifyLabel() {
@@ -121,7 +125,9 @@ export class SettingsPage {
   async saveServers() {
     const relays = this.relays.split(/\s+/).map(r => r.trim()).filter(r => /^wss?:\/\//.test(r));
     if (!relays.length) { await this.ui.toast('Add at least one relay (wss://…)', 'danger'); return; }
-    await this.config.update({ relays, blossomServer: this.blossom.trim(), jitsiServer: this.jitsi.trim() });
+    const blossomServers = this.blossom.split(/\s+/).map(s => s.trim().replace(/\/$/, '')).filter(s => /^https?:\/\//.test(s));
+    if (!blossomServers.length) { await this.ui.toast('Add at least one file server (https://…)', 'danger'); return; }
+    await this.config.update({ relays, blossomServers, jitsiServer: this.jitsi.trim() });
     await this.sync.syncNow();
     await this.ui.toast('Saved', 'success');
   }

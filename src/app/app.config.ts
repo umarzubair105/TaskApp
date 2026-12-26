@@ -3,6 +3,7 @@ import { RouteReuseStrategy, provideRouter, withComponentInputBinding, withHashL
 import { provideServiceWorker } from '@angular/service-worker';
 import { IonicRouteStrategy, provideIonicAngular } from '@ionic/angular';
 import { routes } from './app.routes';
+import { isNativeApp } from './core/platform';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -13,7 +14,8 @@ export const appConfig: ApplicationConfig = {
     // Hash URLs (#/rooms) work on any static host without server rewrite rules.
     provideRouter(routes, withHashLocation(), withComponentInputBinding()),
     provideServiceWorker('ngsw-worker.js', {
-      enabled: !isDevMode(),
+      // offline cache for the web version only; the Android app already has its files on the phone
+      enabled: !isDevMode() && !isNativeApp(),
       registrationStrategy: 'registerWhenStable:30000',
     }),
   ],

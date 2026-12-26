@@ -4,6 +4,7 @@ import { addIcons } from 'ionicons';
 import { documentOutline, downloadOutline, micOutline } from 'ionicons/icons';
 import { AttachmentService } from '../core/attachment.service';
 import { AttachmentRef } from '../core/models';
+import { saveFile } from '../core/platform';
 
 /** Shows one attachment: a photo, a playable voice message or a downloadable file. */
 @Component({
@@ -74,11 +75,7 @@ export class AttachmentViewComponent implements OnDestroy {
   async download() {
     try {
       const blob = await this.svc.open(this.ref());
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = this.ref().name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      await saveFile(blob, this.ref().name);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'Could not open file');
     }

@@ -5,6 +5,7 @@ import { IdentityService, uid } from './identity.service';
 import { Hex, LocalRoom, RoomGroup, RoomState, RoomTemplate } from './models';
 import * as rules from './rules';
 import { SyncService } from './sync.service';
+import { shareBaseUrl } from './platform';
 
 export interface JoinCode { pubkey: Hex; name: string; }
 
@@ -112,8 +113,7 @@ export class RoomService {
 
   /** A link that opens the app's "add member" screen (the part after # never reaches the server). */
   joinLink(c: JoinCode): string {
-    const base = location.origin + location.pathname.replace(/index\.html$/, '');
-    return `${base}#/add?pk=${nip19.npubEncode(c.pubkey)}&name=${encodeURIComponent(c.name)}`;
+    return `${shareBaseUrl()}#/add?pk=${nip19.npubEncode(c.pubkey)}&name=${encodeURIComponent(c.name)}`;
   }
 
   /** Read a scanned QR code, a pasted link or a bare npub. */

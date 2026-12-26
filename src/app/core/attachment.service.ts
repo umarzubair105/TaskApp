@@ -50,24 +50,45 @@ export class AttachmentService {
     const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, await blob.arrayBuffer()));
     const sha256 = await sha256Hex(cipher);
 
-    const server = this.config.config().blossomServer.replace(/\/$/, '');
-    const res = await fetch(`${server}/upload`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        Authorization: await this.blossomAuth(roomId, 'upload', sha256),
-      },
-      body: cipher,
-    });
-    if (!res.ok) throw new Error(`Upload failed (${res.status}). Check the file server in Settings.`);
-    const descriptor = await res.json().catch(() => ({}));
+    const auth = await this.blossomAuth(roomId, 'upload', sha256);
+    const url = await this.uploadToFirstWorking(cipher, sha256, auth);
 
     // keep the original on this device, so the sender never has to download it
     await db.blobs.put({ sha256, blob, savedAt: Date.now() });
-    return {
-      id: uid(), ...meta, size: blob.size, sha256,
-      url: descriptor.url ?? `${server}/${sha256}`, key: b64(key), iv: b64(iv),
-    };
+    return { id: uid(), ...meta, size: blob.size, sha256, url, key: b64(key), iv: b64(iv) };
+  }
+
+  /**
+   * Try the file servers from Settings in order; a server that refuses the file,
+   * fails or doesn't answer in time is skipped. Returns the download URL.
+   */
+  private async uploadToFirstWorking(cipher: Uint8Array, sha256: string, auth: string): Promise<string> {
+    const servers = this.config.config().blossomServers.map(s => s.replace(/\/$/, '')).filter(Boolean);
+    // slow mobile connections: allow 30 s plus about 10 s for every 100 KB
+    const timeoutMs = Math.min(15 * 60_000, 30_000 + Math.ceil(cipher.length / 100_000) * 10_000);
+    const problems: string[] = [];
+    for (const server of servers) {
+      const host = new URL(server).host;
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${server}/upload`, {
+          method: 'PUT', signal: ctl.signal, body: cipher as BufferSource,
+          headers: { 'Content-Type': 'application/octet-stream', Authorization: auth },
+        });
+        if (res.ok) {
+          const descriptor = await res.json().catch(() => ({}));
+          return descriptor.url ?? `${server}/${sha256}`;
+        }
+        problems.push(`${host}: ${describe(res.status, res.headers.get('x-reason'))}`);
+      } catch (e) {
+        problems.push(`${host}: ${ctl.signal.aborted ? 'no answer in time' : 'could not connect'}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error(`The file could not be uploaded. ${problems.join('; ') || 'No file server is set'}. `
+      + 'Try again, or check Settings → Servers → File servers.');
   }
 
   /** Download (or read from cache), check and decrypt an attachment. */
@@ -88,7 +109,7 @@ export class AttachmentService {
   /** Remove a file from the server. Blossom only lets the uploader do this. */
   async deleteRemote(roomId: string, ref: AttachmentRef): Promise<void> {
     await db.blobs.delete(ref.sha256);
-    const server = this.config.config().blossomServer.replace(/\/$/, '');
+    const server = new URL(ref.url).origin;   // the server it was uploaded to
     await fetch(`${server}/${ref.sha256}`, {
       method: 'DELETE', headers: { Authorization: await this.blossomAuth(roomId, 'delete', ref.sha256) },
     }).catch(() => undefined);
@@ -100,7 +121,8 @@ export class AttachmentService {
     const { sk } = this.identity.key(room.keyIndex);
     const ev = finalizeEvent({
       kind: 24242, created_at: nowSec(), content: `${verb} file`,
-      tags: [['t', verb], ['x', sha256], ['expiration', String(nowSec() + 300)]],
+      // an hour, so slow uploads of big files don't outlive their permission
+      tags: [['t', verb], ['x', sha256], ['expiration', String(nowSec() + 3600)]],
     }, sk);
     return 'Nostr ' + btoa(JSON.stringify(ev));
   }
@@ -153,6 +175,17 @@ export class VoiceRecorder {
 }
 
 // --- helpers --------------------------------------------------------------------------------------
+
+function describe(status: number, reason: string | null): string {
+  if (reason) return `${reason} (${status})`;
+  if (status === 413) return 'file too big for this server (413)';
+  if (status === 415) return 'refuses this file type (415)';
+  if (status === 401 || status === 403) return `not allowed (${status})`;
+  if (status === 402) return 'payment required (402)';
+  if (status === 429) return 'too many uploads, try later (429)';
+  if (status >= 500) return `server problem (${status})`;
+  return `error ${status}`;
+}
 
 async function compressImage(file: File, maxSide = 1600, quality = 0.8): Promise<Blob> {
   try {

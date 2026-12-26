@@ -4,8 +4,8 @@ A private app for tasks, chats, photos, files and voice messages, organised in *
 (Family, Workplace, Friends…). It has no central server and no database: each phone keeps its
 own data, and changes travel **end-to-end encrypted** through public Nostr relays.
 
-It is an installable web app (PWA) for iPhone, iPad and Android phones and tablets.
-It needs no app store, no Mac, no phone number and no SIM card.
+It runs as an installable web app (PWA) on iPhone, iPad, Android and computers, and as an Android
+app (APK) built from the same code. It needs no app store, no Mac, no phone number and no SIM card.
 
 ---
 
@@ -20,9 +20,10 @@ npm start
 ```
 
 Open http://localhost:4200. In IntelliJ: **File → Open** the folder, then run the `start` npm script.
+`localhost:4200` only works while `npm start` is running.
 
-To try two people on one computer, open a second browser profile or a private window, and set
-up a second person there.
+To try two people on one computer, use a second browser profile and set up a second person there.
+Don't use a private/incognito window: its storage is deleted when it closes.
 
 ### Test without the internet (optional)
 
@@ -31,7 +32,8 @@ npm run dev:relay
 ```
 
 This starts a local relay (`ws://localhost:7777`) and a file server (`http://localhost:7778`).
-In the app, go to **Settings → Servers**, enter those two addresses and save. Do this on each test profile.
+In the app, go to **Settings → Servers**: set the relay to `ws://localhost:7777` and the file servers to
+`http://localhost:7778`, then save. Do this on each test profile.
 
 ### Tests
 
@@ -44,31 +46,147 @@ encryption round trip, repeating tasks and key derivation.
 
 ---
 
-## 2. Put it online for the family
+## 2. Publish the web app (GitHub Pages)
 
-The app is just static files. Build it:
+The web app is published at **https://umarzubair105.github.io/TaskApp/**. The workflow
+`.github/workflows/deploy.yml` builds and publishes it on every push to `main`.
+
+### One-time setup
+
+1. The workflow file must be at `.github/workflows/deploy.yml`.
+2. On GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. With a free GitHub account the repository must be public. That's safe: the code has no secrets, and
+   your family's data never goes to GitHub.
+
+### Every update
 
 ```bash
-npm run build
+npm test
+git add .
+git commit -m "Describe the change"
+git push
 ```
 
-Upload the contents of `dist/taskapp/browser/` to any static host with **HTTPS**. HTTPS is required for
-the camera, the microphone and installing the app. Free options:
+Watch the **Actions** tab on GitHub (about 2 minutes). Installed web apps pick up the new version the
+next time they are opened.
 
-- **Netlify:** drag the `browser` folder onto https://app.netlify.com/drop
-- **GitHub Pages:** push the folder to a repository and turn on Pages
-- **Firebase Hosting:** `firebase deploy`
-
-URLs use `#/…`, so no server rewrite rules are needed, and the app works in a sub-folder too.
+Keep the same address once the family uses the app. A new address is a new site with empty storage,
+and everyone would have to restore with their 12 words.
 
 ### Install on phones
 
 - **iPhone / iPad:** open the link in **Safari** → Share → **Add to Home Screen**
-- **Android:** open the link in **Chrome** → menu → **Install app**
+- **Android:** open the link in **Chrome** → menu → **Install app** (or use the Android app below)
 
 ---
 
-## 3. How to use it
+## 3. Android app (APK)
+
+The Android app is the **same code** as the web app, wrapped by **Capacitor**. The only differences
+are in `src/app/core/platform.ts`:
+
+| | Web app (PWA) | Android app |
+|---|---|---|
+| Download an attachment | Normal browser download | Android share sheet (save to Files/Drive, open in another app) |
+| "Share my code" | Browser share, or copy the link | Android share sheet with the QR picture |
+| Offline cache (service worker) | On | Off (the app's files are already on the phone) |
+| Join links | This site's address | Always the public address (`PUBLIC_APP_URL` in `platform.ts`) |
+
+Everyone can mix versions: Android-app users, iPhone web-app users and laptop users are in the same rooms.
+
+### What you need (one time)
+
+- **Android Studio**, from https://developer.android.com/studio. It includes the Android SDK and Java.
+- Node.js 22 or later. The project uses Capacitor 8. Capacitor 9 needs Node 24; to move to it later,
+  install Node 24 and change all `@capacitor/*` versions in `package.json` to `^9`, then `npm install`.
+
+### First time: create the Android project
+
+```bash
+npm install
+npm run android:add
+```
+
+This builds the web app, creates the `android/` folder (a normal Android Studio project) and adds the
+permissions the app needs (camera for QR codes, microphone for voice messages). Commit the `android/`
+folder to Git. It has its own `.gitignore`, so build outputs stay out.
+
+You only do this once. If `android/` already exists, skip to the next step.
+
+### Every change: update the Android app
+
+```bash
+npm run android:sync
+npm run android:open
+```
+
+- `android:sync` rebuilds the web app, copies it into `android/` and checks the permissions.
+- `android:open` opens the project in Android Studio.
+
+**Try it on your phone:** on the phone, turn on **Settings → About phone → tap "Build number" 7 times**,
+then **Developer options → USB debugging**. Connect it by USB and press **Run ▶** in Android Studio.
+
+### Build the APK for the family
+
+1. Increase the version in `android/app/build.gradle` for every release you share:
+   ```gradle
+   versionCode 2        // whole number, +1 every release
+   versionName "1.1"    // what people see
+   ```
+   Android refuses to install an update with the same or a lower `versionCode`.
+2. In Android Studio: **Build → Generate Signed App Bundle / APK → APK → Next**.
+3. First time: **Create new…** key store. Choose a password, and **back up the key store file and its
+   passwords**. Every future update must be signed with the same key, or phones won't accept it as an update.
+4. Choose **release** and finish. The APK is in `android/app/release/app-release.apk`.
+5. Send the APK to the family (WhatsApp, Google Drive…). On their phone they open it and allow
+   "Install unknown apps" for the app they opened it from.
+
+Google is introducing developer verification for apps installed outside the Play Store, worldwide from
+January 2027. After that, register for a (free) hobbyist developer account in the Android Developer
+Console to keep sharing the APK. Check the current rules at https://developer.android.com/developer-verification.
+
+### Moving from the web app to the Android app
+
+The Android app and the browser keep **separate** data. On first start of the Android app, choose
+**Restore with my 12 words**: your rooms come back.
+
+### Android problems
+
+| Problem | Fix |
+|---|---|
+| Android Studio shows Gradle errors after opening | Let it finish syncing; accept any "Upgrade" or "Install missing SDK" suggestions, then **File → Sync Project with Gradle Files** |
+| Old version of the app after a change | Run `npm run android:sync` again before pressing Run |
+| Camera or microphone doesn't work | Check that `npm run android:sync` printed "permissions are already in place", and allow the permission on the phone when asked |
+| The app's header is under the status bar | Change `SystemBars.insetsHandling` in `capacitor.config.ts` to `'css'`, then `npm run android:sync` |
+| Phone says "App not installed" for an update | The `versionCode` wasn't increased, or the APK was signed with a different key |
+
+---
+
+## 4. Quick reference: what to run
+
+| I want to… | Run |
+|---|---|
+| Work on the app on my computer | `npm start` → http://localhost:4200 |
+| Check nothing is broken | `npm test` |
+| Publish the web app | `git add .` → `git commit -m "…"` → `git push` |
+| Create the Android project (once) | `npm run android:add` |
+| Update the Android app after a change | `npm run android:sync` → `npm run android:open` → **Run ▶** |
+| Make an APK for the family | `npm run android:sync` → raise `versionCode` → Android Studio: **Build → Generate Signed APK** |
+
+A typical change, start to finish:
+
+```bash
+npm start                     # make and try the change in the browser (Ctrl+C to stop)
+npm test                      # check the rules still pass
+git add .
+git commit -m "My change"
+git push                      # the web app updates on GitHub Pages
+npm run android:sync          # then in Android Studio: Run, or build a new signed APK
+```
+
+---
+
+## 5. How to use it
 
 1. **First start:** enter your name. The app creates your key and shows **12 words**. Write them
    on paper. The app asks for 3 of them to make sure.
@@ -119,7 +237,7 @@ Server settings, unread counts and notifications stay per device.
 
 ---
 
-## 4. How it works
+## 6. How it works
 
 ```
 src/app/core/
@@ -134,8 +252,13 @@ src/app/core/
   attachment.service.ts AES-256-GCM encrypted files on a Blossom server, voice recorder
   notify.service.ts     system notifications
   db.ts                 IndexedDB (Dexie): everything the screens show
+  platform.ts           the only web-vs-Android differences
 src/app/pages/          the screens (Ionic + Angular, standalone components)
+capacitor.config.ts     Android app settings (app id, name, web build folder)
+android/                Android Studio project (created by npm run android:add)
 tools/dev-relay.mjs     local relay + file server for development
+tools/android-setup.mjs adds the Android permissions (run by the android:* scripts)
+.github/workflows/      GitHub Pages deployment
 ```
 
 - **Offline-first:** every change is written to the local database first, then queued in an outbox.
@@ -149,20 +272,30 @@ tools/dev-relay.mjs     local relay + file server for development
 
 ---
 
-## 5. Limits and next steps
+## 7. Limits and next steps
 
 - **Notifications while the app is closed** need a small push service, which is *not included yet*.
   Today, notifications appear while the app is running (also in the background on Android).
   The planned design: a tiny Spring Boot service that only receives "wake up device X" requests and
   sends a notification with no content ("New message in Family").
-- **Public servers:** the defaults are three public relays, `blossom.primal.net` for files and `meet.jit.si`
+- **Public servers:** the defaults are three public relays, `nostr.download` for files and `meet.jit.si`
   for calls. Public relays may delete old events after some time, and meet.jit.si may ask the first person
   in a call to sign in. You can change all of these in **Settings → Servers**. Everyone in a room needs
   at least one relay in common.
+- **File servers must accept any file type.** Attachments are encrypted before upload, so to a server
+  they look like random data. Most public Blossom servers only accept photos and videos and refuse them:
+  `blossom.primal.net` (fails or times out with 504), `cdn.nostrcheck.me` and `blossom.band` (415).
+  `nostr.download` accepts them (tested December 2026). You can list several file servers, one per line:
+  the app tries them in order and skips one that refuses or doesn't answer. For full control, run your own
+  Blossom server and put it first in the list.
+- **Upload speed:** large files can take a while on a slow connection (a 2 MB test took about 40 seconds).
+  Photos are shrunk before upload and voice messages are recorded at low bit rate to keep them small.
 - **Deleting files:** a file server only lets the person who uploaded a file delete it. When an admin
   deletes a task, its files disappear from every device, but a file uploaded by someone else stays on
   the server (still encrypted) until the server's own retention removes it.
-- **Key storage:** in a PWA, the key is stored in the browser's storage on the device. The app asks the
-  browser to keep it ("persistent storage"), but keep the 12 words safe in any case. A native build
-  (Capacitor) can later move the key into the iOS Keychain or Android Keystore.
+- **Key storage:** the key is stored in the app's storage on the device (browser storage for the web app,
+  the app's private storage for the Android app). Keep the 12 words safe in any case. A later version
+  could move the key into the Android Keystore.
+- **iPhone app:** iPhone users use the web app. A native iPhone app would need a Mac (or a cloud Mac)
+  and an Apple Developer account.
 - **Removing a member** stops them from receiving anything new. It cannot delete what is already on their device.
