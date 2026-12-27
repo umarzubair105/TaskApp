@@ -4,7 +4,7 @@
 // edits their app still cannot make other devices accept forbidden changes.
 // ---------------------------------------------------------------------------
 import {
-  ChatMessage, Hex, RoomGroup, RoomMember, RoomSettings, RoomState, RoomTemplate, Task,
+  ChatMessage, Hex, LocalRoom, RoomGroup, RoomMember, RoomSettings, RoomState, RoomTemplate, Task,
 } from './models';
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -204,4 +204,56 @@ export function acceptRoomState(current: RoomState | undefined, incoming: RoomSt
   if (incoming.roomId !== current.roomId) return false;
   if (incoming.version <= current.version) return false;
   return isAdmin(current, sender);
+}
+
+// --- dashboard ---------------------------------------------------------------------------
+
+const PRIORITY_ORDER = { HIGH: 0, NORMAL: 1, LOW: 2 } as const;
+
+/** Sort open tasks: high priority first, then by due date (no date last). */
+export function sortOpenTasks(list: Task[]): Task[] {
+  return [...list].sort((a, b) =>
+    PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
+}
+
+/**
+ * "My tasks": not done, and assigned to me, to a group of mine that nobody has
+ * claimed yet, or claimed by me.
+ */
+export function myOpenTasks(s: RoomState, me: Hex, tasks: Task[]): Task[] {
+  const myGroups = new Set(s.groups.filter(g => groupMembers(s, g).includes(me)).map(g => g.id));
+  return sortOpenTasks(tasks.filter(t => !t.deleted && t.roomId === s.roomId && t.status !== 'DONE' && canSeeTask(s, me, t) && (
+    (t.assignee.kind === 'member' && t.assignee.id === me) ||
+    (t.assignee.kind === 'group' && myGroups.has(t.assignee.id) && (!t.claimedBy || t.claimedBy === me)) ||
+    t.claimedBy === me)));
+}
+
+export const isOverdue = (t: Task, today = new Date().toLocaleDateString('en-CA')) =>
+  !!t.dueDate && t.status !== 'DONE' && t.dueDate < today;
+
+export interface UnreadChat { conversationId: string; count: number; last: ChatMessage; }
+
+/** Chats I can read that have messages from others newer than what I've seen; newest first. */
+export function unreadChats(s: RoomState, me: Hex, messages: ChatMessage[], readAt: LocalRoom['readAt'] = {}): UnreadChat[] {
+  const byConv = new Map<string, UnreadChat>();
+  for (const m of messages) {
+    if (m.roomId !== s.roomId || m.author === me) continue;
+    if (m.createdAt <= (readAt[m.conversationId] ?? 0)) continue;
+    if (!conversationReaders(s, m.conversationId).includes(me)) continue;
+    const u = byConv.get(m.conversationId);
+    if (!u) byConv.set(m.conversationId, { conversationId: m.conversationId, count: 1, last: m });
+    else { u.count++; if (m.createdAt > u.last.createdAt) u.last = m; }
+  }
+  return [...byConv.values()].sort((a, b) => b.last.createdAt - a.last.createdAt);
+}
+
+/** One line describing a message, for lists ("📷 Photo", "🎤 Voice message", ...). */
+export function messagePreview(m: ChatMessage): string {
+  if (m.text) return m.text;
+  if (m.callLink) return '📞 Call';
+  const a = m.attachments[0];
+  if (!a) return '';
+  if (a.kind === 'voice') return '🎤 Voice message';
+  if (a.kind === 'image') return '📷 Photo';
+  return '📎 ' + a.name;
 }

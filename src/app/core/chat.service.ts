@@ -51,6 +51,18 @@ export class ChatService {
     return message;
   }
 
+  /** Remember that I've seen this chat up to `upTo` (on this device). */
+  async markRead(roomId: string, conversationId: string, upTo: number): Promise<void> {
+    await db.transaction('rw', db.rooms, async () => {
+      const room = await db.rooms.get(roomId);
+      if (!room) return;
+      const readAt = { ...(room.readAt ?? {}) };
+      if ((readAt[conversationId] ?? 0) >= upTo) return;
+      readAt[conversationId] = upTo;
+      await db.rooms.update(roomId, { readAt });
+    });
+  }
+
   /** Start a call: create a hard-to-guess Jitsi room and post its link in the chat. */
   async startCall(roomId: string, conversationId: string, video: boolean) {
     const name = 'ft-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);

@@ -10,6 +10,7 @@ import { IdentityService } from '../core/identity.service';
 import { NotifyService } from '../core/notify.service';
 import { SyncService } from '../core/sync.service';
 import { UiService } from '../shared/ui.service';
+import { AppUpdateService } from '../core/app-update.service';
 
 @Component({
   selector: 'app-settings',
@@ -25,6 +26,7 @@ import { UiService } from '../shared/ui.service';
     <ion-content>
       <ion-list>
         <ion-list-header>Me</ion-list-header>
+        <ion-item><ion-label>App version<p>{{ version }}</p></ion-label></ion-item>
         <ion-item button (click)="rename()"><ion-label>My name<p>{{ identity.displayName() }}</p></ion-label></ion-item>
         <ion-item><ion-note>Your name in each room is set by that room's admin.</ion-note></ion-item>
       </ion-list>
@@ -82,6 +84,7 @@ export class SettingsPage {
   private ui = inject(UiService);
   readonly words = signal<string | null>(null);
   readonly finding = signal(false);
+  readonly version = AppUpdateService.version();
   relays = this.config.config().relays.join('\n');
   blossom = this.config.config().blossomServers.join('\n');
   jitsi = this.config.config().jitsiServer;

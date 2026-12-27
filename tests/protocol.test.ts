@@ -127,3 +127,30 @@ test('fast key derivation matches the standard (NIP-06) keys, including random h
     assert.equal(getPublicKey(sk), accountFromSeedWords(dadWords, '', i).publicKey);
   }
 });
+
+test('dashboard: my open tasks and unread chats follow the visibility rules', () => {
+  const { s, boys, parents } = familyRoom();
+  const tasks = [
+    task({ id: 'a', title: 'mine', assignee: { kind: 'member', id: son.publicKey } }),
+    task({ id: 'b', title: 'boys, unclaimed', assignee: { kind: 'group', id: boys.id }, priority: 'HIGH' }),
+    task({ id: 'c', title: 'boys, claimed by other', assignee: { kind: 'group', id: boys.id }, claimedBy: dad.publicKey }),
+    task({ id: 'd', title: 'done', status: 'DONE' }),
+    task({ id: 'e', title: 'for girl', assignee: { kind: 'member', id: girl.publicKey } }),
+  ];
+  assert.deepEqual(rules.myOpenTasks(s, son.publicKey, tasks).map(t => t.id), ['b', 'a']); // high priority first
+
+  const msg = (id: string, conv: string, author: string, at: number) =>
+    ({ id, roomId: 'room1', conversationId: conv, author, text: id, attachments: [], createdAt: at });
+  const parentsChat = rules.groupConversation(parents.id);
+  const boysChat = rules.groupConversation(boys.id);
+  const kidsDm = rules.dmConversation(son.publicKey, girl.publicKey);
+  const messages = [
+    msg('m1', boysChat, dad.publicKey, 10), msg('m2', boysChat, dad.publicKey, 20), msg('m3', boysChat, son.publicKey, 30),
+    msg('m4', parentsChat, mom.publicKey, 40), msg('m5', kidsDm, girl.publicKey, 50),
+  ];
+  const forSon = rules.unreadChats(s, son.publicKey, messages, { [boysChat]: 10 });
+  assert.deepEqual(forSon.map(u => [u.conversationId, u.count]), [[kidsDm, 1], [boysChat, 1]]); // not Parents, not own messages
+  const forDad = rules.unreadChats(s, dad.publicKey, messages);
+  assert.ok(!forDad.some(u => u.conversationId === kidsDm));                     // private chat stays private
+  assert.ok(forDad.some(u => u.conversationId === parentsChat && u.count === 1));
+});

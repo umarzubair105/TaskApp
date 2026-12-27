@@ -67,8 +67,14 @@ git commit -m "Describe the change"
 git push
 ```
 
-Watch the **Actions** tab on GitHub (about 2 minutes). Installed web apps pick up the new version the
-next time they are opened.
+Watch the **Actions** tab on GitHub (about 2 minutes). Open apps update themselves: they check for a new
+version when opened, when they come back to the screen and every 30 minutes, then show "Updating to the
+latest version…" and reload. Nothing is lost, because all data is on the device and unsent changes wait in
+the outbox. **Settings → App version** shows which version a device is running.
+
+Devices that still run a version from before automatic updates (before 27 December 2026) need one manual
+refresh: close the app completely (swipe it away from the recent apps) and open it again, or pull down to
+refresh in the browser. If it still shows the old version, open it once more.
 
 Keep the same address once the family uses the app. A new address is a new site with empty storage,
 and everyone would have to restore with their 12 words.
@@ -198,13 +204,19 @@ npm run android:sync          # then in Android Studio: Run, or build a new sign
      else, they tap **Share my code** and you use **Scan a picture** or paste the link.
    - Choose their groups (for example *Boys*). For your wife, also turn on **Make admin** and tick *Parents*.
    - Both phones show the same **check code**. Compare it (in person or on a call), then the member taps **Accept**.
-4. **Tasks:** anyone can create tasks (an admin can switch this off). You can assign a task to a person
+4. **Finding your way:** someone in only one room goes straight to it when the app opens. Each room opens on
+   **Home**, which shows *My tasks* (open tasks for you or your groups, overdue and high-priority marked)
+   and *Unread chats*. The bar at the bottom switches between **Home**, **Tasks**, **Chats** and **Members**,
+   with counts of your open tasks and unread messages. The **⋮** menu at the top has New task, All rooms,
+   Sync now and Settings (admins also get Add member and Manage room). A chat counts as read on a device
+   once it has been opened there.
+5. **Tasks:** anyone can create tasks (an admin can switch this off). You can assign a task to a person
    or to a group ("anyone in Boys"). In a group, the first person to tap **I'll do it** takes it.
    Tasks have status, priority, a due date, repeat options, attachments, comments and full history.
-5. **Chats:** group chats, plus a private chat with each member. Photos, files and voice messages
+6. **Chats:** group chats, plus a private chat with each member. Photos, files and voice messages
    work in chats and on tasks. Tap a message → **Make a task from this message**. The phone and camera
    buttons start a Jitsi voice or video call and post the link.
-6. **Admins** (open the room → ⚙): rename the room, set rules, manage groups, delete old done
+7. **Admins** (open the room → ⋮ → Manage room): rename the room, set rules, manage groups, delete old done
    tasks (or turn on automatic clean-up), or delete the room.
 
 ### Who can see what (Family template)

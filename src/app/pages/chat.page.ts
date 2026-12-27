@@ -86,13 +86,25 @@ export class ChatPage {
   readonly pending = signal<AttachmentRef[]>([]);
   text = '';
 
+  /** True while this chat is the screen in front (Ionic keeps pages alive in its back stack). */
+  private onScreen = signal(false);
+
   constructor() {
     addIcons({ sendOutline, callOutline, videocamOutline, checkboxOutline });
     effect(() => {
       this.messages();
       setTimeout(() => (this.content()?.nativeElement as any)?.scrollToBottom?.(200), 50);
     });
+    // Everything shown while the chat is on screen counts as read.
+    effect(() => {
+      const list = this.messages();
+      if (!this.onScreen() || !list.length) return;
+      this.chat.markRead(this.roomId, this.conversationId, Math.max(...list.map(m => m.createdAt)));
+    });
   }
+
+  ionViewDidEnter() { this.onScreen.set(true); }
+  ionViewWillLeave() { this.onScreen.set(false); }
 
   name(pk: string) { return rules.memberName(this.s(), pk); }
 

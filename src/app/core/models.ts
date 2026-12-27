@@ -58,6 +58,8 @@ export interface LocalRoom {
   state?: RoomState;
   lastSync: number;     // unix seconds
   unread: number;
+  /** per chat: time (ms) of the newest message I have seen on this device */
+  readAt?: Record<string, number>;
 }
 
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';

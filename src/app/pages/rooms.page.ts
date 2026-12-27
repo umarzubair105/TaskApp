@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import {
   ActionSheetController, IonBadge, IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader,
@@ -6,10 +6,14 @@ import {
   IonList, IonListHeader, IonNote, IonTitle, IonToolbar,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { add, cloudOfflineOutline, enterOutline, settingsOutline } from 'ionicons/icons';
+import {
+  add, briefcaseOutline, chatbubblesOutline, checkboxOutline, cloudOfflineOutline, enterOutline, homeOutline,
+  peopleOutline, settingsOutline, shieldCheckmarkOutline, squareOutline,
+} from 'ionicons/icons';
+import { AppStartService } from '../app-start.service';
 import { db } from '../core/db';
 import { checkCode } from '../core/identity.service';
-import { LocalRoom, RoomTemplate } from '../core/models';
+import { ChatMessage, LocalRoom, RoomTemplate, Task } from '../core/models';
 import { RoomService } from '../core/room.service';
 import * as rules from '../core/rules';
 import { SyncService } from '../core/sync.service';
@@ -21,6 +25,7 @@ import { UiService } from '../shared/ui.service';
   imports: [RouterLink, IonBadge, IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle,
     IonCardTitle, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonListHeader,
     IonNote, IonTitle, IonToolbar],
+  styles: [`.room-icon { font-size: 26px; } ion-label p ion-icon { vertical-align: -2px; } ion-badge ion-icon { vertical-align: -2px; }`],
   template: `
     <ion-header>
       <ion-toolbar>
@@ -49,11 +54,18 @@ import { UiService } from '../shared/ui.service';
       <ion-list>
         @for (r of active(); track r.roomId) {
           <ion-item [routerLink]="['/room', r.roomId]" detail>
+            <ion-icon slot="start" [name]="roomIcon(r)" color="primary" class="room-icon" />
             <ion-label>
               <h2>{{ r.state?.name }}</h2>
-              <p>{{ r.state?.members?.length }} members{{ isAdmin(r) ? ' · admin' : '' }}</p>
+              <p>
+                <ion-icon name="people-outline" /> {{ r.state?.members?.length }}
+                @if (isAdmin(r)) { · <ion-icon name="shield-checkmark-outline" /> admin }
+                @if (stats()[r.roomId]?.tasks; as n) { · <ion-icon name="checkbox-outline" /> {{ n }} for you }
+              </p>
             </ion-label>
-            @if (r.unread) { <ion-badge slot="end">{{ r.unread }}</ion-badge> }
+            @if (stats()[r.roomId]?.unread; as n) {
+              <ion-badge slot="end" aria-label="unread messages"><ion-icon name="chatbubbles-outline" /> {{ n }}</ion-badge>
+            }
           </ion-item>
         } @empty {
           <div class="ion-padding center">
@@ -81,20 +93,36 @@ import { UiService } from '../shared/ui.service';
     </ion-content>
   `,
 })
-export class RoomsPage {
+export class RoomsPage implements OnInit {
   readonly sync = inject(SyncService);
   private roomsSvc = inject(RoomService);
   private ui = inject(UiService);
   private sheet = inject(ActionSheetController);
   private router = inject(Router);
 
+  private start = inject(AppStartService);
   private rooms = live(() => db.rooms.toArray(), [] as LocalRoom[]);
+  private allTasks = live(() => db.tasks.toArray(), [] as Task[]);
+  private allMessages = live(() => db.messages.toArray(), [] as ChatMessage[]);
+  /** Per room: my open tasks and unread messages. */
+  readonly stats = computed(() => {
+    const out: Record<string, { tasks: number; unread: number }> = {};
+    for (const r of this.rooms()) {
+      if (!r.state || r.status !== 'active') continue;
+      const tasks = rules.myOpenTasks(r.state, r.myPubkey, this.allTasks().filter(t => t.roomId === r.roomId)).length;
+      const unread = rules.unreadChats(r.state, r.myPubkey, this.allMessages().filter(m => m.roomId === r.roomId), r.readAt)
+        .reduce((n, u) => n + u.count, 0);
+      out[r.roomId] = { tasks, unread };
+    }
+    return out;
+  });
   readonly active = () => this.rooms().filter(r => r.status === 'active');
   readonly invitations = () => this.rooms().filter(r => r.status === 'pending');
   readonly codes = signal<Record<string, string>>({});
 
   constructor() {
-    addIcons({ add, settingsOutline, enterOutline, cloudOfflineOutline });
+    addIcons({ add, briefcaseOutline, chatbubblesOutline, checkboxOutline, cloudOfflineOutline, enterOutline, homeOutline,
+      peopleOutline, settingsOutline, shieldCheckmarkOutline, squareOutline });
     effect(() => {
       for (const r of this.invitations()) {
         if (r.invitedBy && !this.codes()[r.roomId]) {
@@ -102,6 +130,27 @@ export class RoomsPage {
         }
       }
     });
+  }
+
+  /** Someone in only one room goes straight to it when the app starts. */
+  async ngOnInit() {
+    if (this.start.autoOpenDone) return;
+    this.start.autoOpenDone = true;
+    const all = await db.rooms.toArray();
+    const active = all.filter(r => r.status === 'active');
+    const invitations = all.filter(r => r.status === 'pending');
+    if (active.length === 1 && invitations.length === 0) {
+      await this.router.navigate(['/room', active[0].roomId], { replaceUrl: false });
+    }
+  }
+
+  roomIcon(r: LocalRoom) {
+    switch (r.state?.template) {
+      case 'family': return 'home-outline';
+      case 'workplace': return 'briefcase-outline';
+      case 'friends': return 'people-outline';
+      default: return 'square-outline';
+    }
   }
 
   isAdmin(r: LocalRoom) { return !!r.state && rules.isAdmin(r.state, r.myPubkey); }
